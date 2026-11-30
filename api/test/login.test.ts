@@ -5,8 +5,9 @@ import jwt from "jsonwebtoken";
 const jwtSecret = "admin-api-test-secret";
 process.env.API_AUTH_JWT_SECRET = jwtSecret;
 
-const { mockPrisma, mockCompare } = vi.hoisted(() => ({
+const { mockPrisma, mockCompare, mockHash } = vi.hoisted(() => ({
   mockCompare: vi.fn(),
+  mockHash: vi.fn(),
   mockPrisma: {
     adminUser: {
       findUnique: vi.fn(),
@@ -20,6 +21,7 @@ const { mockPrisma, mockCompare } = vi.hoisted(() => ({
 vi.mock("bcrypt", () => ({
   default: {
     compare: mockCompare,
+    hash: mockHash,
   },
 }));
 
@@ -102,6 +104,63 @@ describe("POST /login", () => {
 
     expect(response.statusCode).toBe(401);
     expect(mockCompare).not.toHaveBeenCalled();
+  });
+
+  it("resets the password for the logged-in admin", async () => {
+    mockPrisma.adminUser.findUnique.mockResolvedValue({
+      id: 1,
+      email: "index@example.com",
+      role: "INDEX_ADMIN",
+      enabled: true,
+    });
+    mockHash.mockResolvedValue("new-hashed-password");
+    mockPrisma.adminUser.update.mockResolvedValue({});
+
+    const app = Fastify();
+    await app.register(authRoutes);
+    const response = await app.inject({
+      method: "PATCH",
+      url: "/me/password",
+      headers: { authorization: `Bearer ${jwt.sign({ id: 1 }, jwtSecret)}` },
+      payload: {
+        newPassword: "new-password",
+        confirmPassword: "new-password",
+      },
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ message: "Password reset successfully." });
+    expect(mockHash).toHaveBeenCalledWith("new-password", 10);
+    expect(mockPrisma.adminUser.update).toHaveBeenCalledWith({
+      where: { id: 1 },
+      data: { password: "new-hashed-password" },
+    });
+  });
+
+  it("rejects mismatched reset passwords", async () => {
+    mockPrisma.adminUser.findUnique.mockResolvedValue({
+      id: 1,
+      email: "index@example.com",
+      role: "INDEX_ADMIN",
+      enabled: true,
+    });
+
+    const app = Fastify();
+    await app.register(authRoutes);
+    const response = await app.inject({
+      method: "PATCH",
+      url: "/me/password",
+      headers: { authorization: `Bearer ${jwt.sign({ id: 1 }, jwtSecret)}` },
+      payload: {
+        newPassword: "new-password",
+        confirmPassword: "different-password",
+      },
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({ message: "The new passwords do not match." });
+    expect(mockHash).not.toHaveBeenCalled();
+    expect(mockPrisma.adminUser.update).not.toHaveBeenCalled();
   });
 
   it("lists admins for a roles admin", async () => {
