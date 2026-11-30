@@ -23,6 +23,14 @@ function logout() {
   clearAuth()
   router.push('/login')
 }
+
+function handleMenuCommand(command: string) {
+  if (command === 'reset-password') {
+    router.push('/reset-password')
+  } else if (command === 'logout') {
+    logout()
+  }
+}
 </script>
 
 <template>
@@ -60,7 +68,15 @@ function logout() {
           Manage Admins
         </router-link>
         <router-link v-if="!isLoggedIn" to="/login" class="app-nav__link" active-class="is-active">Login</router-link>
-        <button v-if="isLoggedIn" type="button" class="app-nav__link app-nav__button" @click="logout">Logout</button>
+        <el-dropdown v-if="isLoggedIn" trigger="click" @command="handleMenuCommand">
+          <button type="button" class="app-nav__overflow" aria-label="Open account menu">⋮</button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item command="reset-password">Reset password</el-dropdown-item>
+              <el-dropdown-item divided command="logout">Logout</el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
       </nav>
     </div>
   </header>
@@ -141,6 +157,24 @@ function logout() {
   cursor: pointer;
   font: inherit;
   margin-left: 6px;
+}
+
+.app-nav__overflow {
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--rapid-border);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--rapid-brand);
+  cursor: pointer;
+  font: bold 1.5rem/1 "Times New Roman", Times, serif;
+  padding: 0 0 6px;
+}
+
+.app-nav__overflow:hover,
+.app-nav__overflow:focus-visible {
+  background: var(--rapid-brand-50);
+  outline: none;
 }
 
 .menu-toggle {

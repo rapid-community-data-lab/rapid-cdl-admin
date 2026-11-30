@@ -2,6 +2,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 import IndexPage from '@/views/IndexPage.vue'
 import ManageAdminPage from '@/views/CreateAdminPage.vue'
 import LoginPage from "@/views/LoginPage.vue";
+import ResetPasswordPage from "@/views/ResetPasswordPage.vue";
 
 const routes = [
   {
@@ -33,6 +34,14 @@ const routes = [
     path: "/login",
     name: "login",
     component: LoginPage,
+  },
+  {
+    path: "/reset-password",
+    name: "reset-password",
+    component: ResetPasswordPage,
+    meta: {
+      requiresAuth: true,
+    },
   },
 ]
 
