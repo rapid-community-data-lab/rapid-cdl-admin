@@ -11,7 +11,7 @@ links or uploads ─▶ fetch (resumable) ─▶ assemble ─▶ extract ─▶ 
 |------|--------------|
 | Fetch | Links are downloaded with HTTP `Range` resume, retry with back-off, and automatic resume after a restart. Uploads arrive through a chunked, offset-checked protocol and resume after interruptions or a page reload (same file = same fingerprint). |
 | Assemble | Detects a single zip, several standalone zips (merged into one crate folder), raw byte-split parts (`.zip.001`, `split -b`; re-ordered by part number when needed) and Info-ZIP/WinZip spanned sets (`.z01 … .zip`, joined in Python with a rewritten central directory). |
-| Extract | Safe extraction (no absolute paths, `..`, symlinks or macOS `__MACOSX`/`._*` files). *Extracted text only* keeps the metadata plus `text/*` and `ds:extractedText` files. |
+| Extract | Safe extraction (no absolute paths, `..`, symlinks or macOS `__MACOSX`/`._*` files). *Extracted text only* keeps the metadata plus `text/*` and `ds:extractedText` files. When the archive and its files do not fit side by side, extraction switches to in-place mode automatically: members are written from the end of the archive backwards and the archive is truncated behind them, so the peak extra space is roughly the size difference plus one file; a paused or restarted job continues from where it stopped. |
 | Prepare | Generalises `rapid-community-data-lab-api/data-ingestion/prepare_*.py`: a `./` root becomes `arcp://name,<identifier>`, `#slug` members become `arcp://name,<identifier>/<slug>`, LDaC Collection/Object profiles are added, the descriptor `about` is updated, and missing files/licences are reported. |
 | Import | Writes OCFL 1.1 objects with the `000N-path-direct-storage-layout` used by the API (`@ocfl/ocfl-fs`). An existing collection receives a new version (`v2`, `v3`, …) whose state is exactly the new crate; unchanged content is de-duplicated. |
 | Index | Calls `POST /admin/index/<id>?force=true` on the portal API with a short-lived service JWT and waits until the root, every object and every member count match the crate. Full-text search indexing finishes in the API shortly afterwards. |
@@ -49,7 +49,7 @@ All routes except `/health` need `Authorization: Bearer <admin login token>` (HS
 | `MIN_FREE_BYTES` / `MIN_FREE_PERCENT` | 4 GiB / 15 | Space that must stay free; larger value wins |
 | `DOWNLOAD_CONCURRENCY` | 2 | Parallel part downloads |
 | `DOWNLOAD_RETRIES` | 30 | Attempts without progress before a job fails (it can still be resumed) |
-| `UPLOAD_CHUNK_SIZE` / `MAX_UPLOAD_BYTES` | 8 MiB / 50 GiB | Upload protocol limits |
+| `UPLOAD_CHUNK_SIZE` / `MAX_UPLOAD_BYTES` | 8 MiB / 0 | Upload chunk size; optional upload cap in bytes (0 = no cap, free disk space still applies) |
 | `UPLOAD_TTL_HOURS` | 72 | Unattached partial uploads are removed after this |
 | `KEEP_ARCHIVES` | false | Keep downloaded zips after extraction |
 | `ALLOWED_DOWNLOAD_HOSTS` | empty | Optional host allow-list (suffix match) |
