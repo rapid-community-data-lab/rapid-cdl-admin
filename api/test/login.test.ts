@@ -44,6 +44,7 @@ describe("POST /login", () => {
       password: "hashed-password",
       role,
       enabled: true,
+      mustChangePassword: true,
     });
 
     const app = Fastify();
@@ -60,6 +61,7 @@ describe("POST /login", () => {
     expect(response.statusCode).toBe(200);
     const body = response.json();
     expect(body.user.role).toBe(role);
+    expect(body.user.mustChangePassword).toBe(true);
     expect(body.token).toEqual(expect.any(String));
     expect(jwt.verify(body.token, jwtSecret)).toMatchObject({
       id: 1,
@@ -112,6 +114,7 @@ describe("POST /login", () => {
       email: "index@example.com",
       role: "INDEX_ADMIN",
       enabled: true,
+      mustChangePassword: true,
     });
     mockHash.mockResolvedValue("new-hashed-password");
     mockPrisma.adminUser.update.mockResolvedValue({});
@@ -133,7 +136,10 @@ describe("POST /login", () => {
     expect(mockHash).toHaveBeenCalledWith("new-password", 10);
     expect(mockPrisma.adminUser.update).toHaveBeenCalledWith({
       where: { id: 1 },
-      data: { password: "new-hashed-password" },
+      data: {
+        password: "new-hashed-password",
+        mustChangePassword: false,
+      },
     });
   });
 
