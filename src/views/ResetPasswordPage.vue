@@ -2,7 +2,7 @@
 import { ElMessage } from "element-plus";
 import { onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
-import { logout as clearAuth } from "@/auth";
+import { completePasswordChange, logout as clearAuth } from "@/auth";
 
 const apiBase = import.meta.env.VITE_ADMIN_API_BASE_URL;
 const router = useRouter();
@@ -80,6 +80,7 @@ async function resetPassword() {
 
     newPassword.value = "";
     confirmPassword.value = "";
+    completePasswordChange();
     ElMessage.success("Password reset successfully.");
     await router.push("/");
   } catch (error) {

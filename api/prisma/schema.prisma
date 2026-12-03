@@ -24,6 +24,7 @@ model AdminUser {
   password  String
   role      AdminRole @default(INDEX_ADMIN)
   enabled   Boolean   @default(true)
+  mustChangePassword Boolean @default(false)
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
 

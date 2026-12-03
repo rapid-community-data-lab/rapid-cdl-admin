@@ -10,6 +10,7 @@ type AuthenticatedAdmin = {
   email: string;
   role: AdminRole;
   enabled: boolean;
+  mustChangePassword: boolean;
 };
 
 async function getUserFromToken(request: FastifyRequest): Promise<AuthenticatedAdmin | null> {
@@ -40,7 +41,8 @@ async function getUserFromToken(request: FastifyRequest): Promise<AuthenticatedA
         id: true,
         email: true,
         role: true,
-        enabled: true
+        enabled: true,
+        mustChangePassword: true
       }
     });
   } catch {
@@ -62,7 +64,8 @@ export default async function authRoutes(app: FastifyInstance) {
     return {
       id: currentUser.id,
       email: currentUser.email,
-      role: currentUser.role
+      role: currentUser.role,
+      mustChangePassword: currentUser.mustChangePassword
     };
   });
 
@@ -95,7 +98,10 @@ export default async function authRoutes(app: FastifyInstance) {
     const hashedPassword = await bcrypt.hash(newPassword, 10);
     await prisma.adminUser.update({
       where: { id: currentUser.id },
-      data: { password: hashedPassword }
+      data: {
+        password: hashedPassword,
+        mustChangePassword: false
+      }
     });
 
     return {
@@ -154,7 +160,8 @@ export default async function authRoutes(app: FastifyInstance) {
       data: {
         email,
         password: hashedPassword,
-        role
+        role,
+        mustChangePassword: true
       }
     });
 
@@ -374,7 +381,8 @@ export default async function authRoutes(app: FastifyInstance) {
       user: {
         id: user.id,
         email: user.email,
-        role: user.role
+        role: user.role,
+        mustChangePassword: user.mustChangePassword
       },
       message: "Login successful."
     };
