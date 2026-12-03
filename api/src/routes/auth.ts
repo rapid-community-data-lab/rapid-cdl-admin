@@ -50,6 +50,59 @@ async function getUserFromToken(request: FastifyRequest): Promise<AuthenticatedA
 
 export default async function authRoutes(app: FastifyInstance) {
 
+  app.get("/me", async (request, reply) => {
+    const currentUser = await getUserFromToken(request);
+
+    if (!currentUser) {
+      return reply.status(401).send({
+        message: "You must be logged in."
+      });
+    }
+
+    return {
+      id: currentUser.id,
+      email: currentUser.email,
+      role: currentUser.role
+    };
+  });
+
+  app.patch("/me/password", async (request, reply) => {
+    const currentUser = await getUserFromToken(request);
+
+    if (!currentUser) {
+      return reply.status(401).send({
+        message: "You must be logged in."
+      });
+    }
+
+    const { newPassword, confirmPassword } = request.body as {
+      newPassword?: string;
+      confirmPassword?: string;
+    };
+
+    if (!newPassword || !confirmPassword) {
+      return reply.status(400).send({
+        message: "New password and confirmation are required."
+      });
+    }
+
+    if (newPassword !== confirmPassword) {
+      return reply.status(400).send({
+        message: "The new passwords do not match."
+      });
+    }
+
+    const hashedPassword = await bcrypt.hash(newPassword, 10);
+    await prisma.adminUser.update({
+      where: { id: currentUser.id },
+      data: { password: hashedPassword }
+    });
+
+    return {
+      message: "Password reset successfully."
+    };
+  });
+
   app.post("/create-admin", async (request, reply) => {
     const currentUser = await getUserFromToken(request);
 
