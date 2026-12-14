@@ -6,7 +6,9 @@ const jwtSecret = "admin-api-test-secret";
 process.env.API_AUTH_JWT_SECRET = jwtSecret;
 
 const { mockPrisma, mockCompare, mockHash } = vi.hoisted(() => ({
+const { mockPrisma, mockCompare, mockHash } = vi.hoisted(() => ({
   mockCompare: vi.fn(),
+  mockHash: vi.fn(),
   mockHash: vi.fn(),
   mockPrisma: {
     adminUser: {
@@ -21,6 +23,7 @@ const { mockPrisma, mockCompare, mockHash } = vi.hoisted(() => ({
 vi.mock("bcrypt", () => ({
   default: {
     compare: mockCompare,
+    hash: mockHash,
     hash: mockHash,
   },
 }));

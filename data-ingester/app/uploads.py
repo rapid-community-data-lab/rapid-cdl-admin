@@ -66,7 +66,7 @@ class UploadManager:
     def create(self, filename: str, size: int, fingerprint: str, user: dict) -> dict:
         if size <= 0:
             raise ValueError("The file is empty.")
-        if size > self.settings.max_upload_bytes:
+        if self.settings.max_upload_bytes and size > self.settings.max_upload_bytes:
             raise UploadTooLarge(f"The file is larger than the {self.settings.max_upload_bytes} byte limit.")
         for doc in self.items.values():
             if doc.get("fingerprint") == fingerprint and doc["size"] == size and not doc.get("jobId"):

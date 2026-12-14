@@ -111,3 +111,119 @@ def test_not_a_zip(tmp_path):
     path.write_text("<html>expired</html>")
     with pytest.raises(assemble.AssembleError):
         assemble.plan([path], ["page.html"])
+
+
+def _tree(folder):
+    return {path.relative_to(folder).as_posix(): path.read_bytes() for path in folder.rglob("*") if path.is_file()}
+
+
+def _in_place(groups, dest, cancelled=lambda: None, interrupted=RuntimeError):
+    return assemble.extract_in_place(groups, dest, lambda path: True, lambda done: None, cancelled, interrupted)
+
+
+def test_in_place_matches_standard_and_releases_the_archive(tmp_path, monkeypatch):
+    monkeypatch.setattr(assemble, "RECLAIM_STEP", 1)
+    data = build_zip(objects=3)
+    standard = tmp_path / "standard.zip"
+    standard.write_bytes(data)
+    reclaimed = tmp_path / "reclaimed.zip"
+    reclaimed.write_bytes(data)
+    expected = _extract_all([[standard]], tmp_path / "a")
+    plan = assemble.reclaim_plan([[reclaimed]], tmp_path / "b", lambda path: True)
+    stats = _in_place([[reclaimed]], tmp_path / "b")
+    assert stats["files"] == expected["files"] and stats["bytes"] == expected["bytes"]
+    assert _tree(tmp_path / "b") == _tree(tmp_path / "a")
+    assert reclaimed.stat().st_size == 0
+    largest = max(info.file_size for info in zipfile.ZipFile(standard).infolist())
+    assert largest <= plan["peak"] < expected["bytes"]
+
+
+def test_in_place_resumes_after_interruption(tmp_path, monkeypatch):
+    monkeypatch.setattr(assemble, "RECLAIM_STEP", 1)
+    data = build_zip(objects=4)
+    reference = tmp_path / "reference.zip"
+    reference.write_bytes(data)
+    expected = _extract_all([[reference]], tmp_path / "expected")
+    archive = tmp_path / "crate.zip"
+    archive.write_bytes(data)
+    calls = {"count": 0}
+
+    class Paused(Exception):
+        pass
+
+    def cancelled():
+        calls["count"] += 1
+        return "pause" if calls["count"] == 4 else None
+
+    with pytest.raises(Paused):
+        _in_place([[archive]], tmp_path / "out", cancelled, Paused)
+    assert 0 < archive.stat().st_size < len(data)
+    assert len(assemble.list_members([[archive]])) == len(zipfile.ZipFile(reference).infolist())
+    plan = assemble.reclaim_plan([[archive]], tmp_path / "out", lambda path: True)
+    assert 0 < plan["peak"] < expected["bytes"]
+    stats = _in_place([[archive]], tmp_path / "out")
+    assert _tree(tmp_path / "out") == _tree(tmp_path / "expected")
+    assert stats["files"] == expected["files"] and stats["bytes"] == expected["bytes"]
+    assert archive.stat().st_size == 0
+
+
+def test_in_place_missing_released_file_is_reported(tmp_path, monkeypatch):
+    monkeypatch.setattr(assemble, "RECLAIM_STEP", 1)
+    archive = tmp_path / "crate.zip"
+    archive.write_bytes(build_zip(objects=2))
+
+    class Paused(Exception):
+        pass
+
+    calls = {"count": 0}
+
+    def cancelled():
+        calls["count"] += 1
+        return "pause" if calls["count"] == 4 else None
+
+    with pytest.raises(Paused):
+        _in_place([[archive]], tmp_path / "out", cancelled, Paused)
+    for path in (tmp_path / "out").rglob("*.txt"):
+        path.unlink()
+    with pytest.raises(assemble.AssembleError):
+        _in_place([[archive]], tmp_path / "out")
+
+
+def test_in_place_split_parts(tmp_path, monkeypatch):
+    monkeypatch.setattr(assemble, "RECLAIM_STEP", 1)
+    data = build_zip(objects=3)
+    reference = tmp_path / "reference.zip"
+    reference.write_bytes(data)
+    _extract_all([[reference]], tmp_path / "expected")
+    paths = _split(data, 3, tmp_path)
+    stats = _in_place([paths], tmp_path / "out")
+    assert stats["files"] == 7
+    assert _tree(tmp_path / "out") == _tree(tmp_path / "expected")
+    assert all(path.stat().st_size == 0 for path in paths)
+
+
+def test_in_place_multiple_archives_keep_the_later_copy(tmp_path):
+    first = tmp_path / "a.zip"
+    second = tmp_path / "b.zip"
+    with zipfile.ZipFile(first, "w") as archive:
+        archive.writestr("ro-crate-metadata.json", "{}")
+        archive.writestr("data/shared.txt", "old")
+        archive.writestr("data/only-a.txt", "a")
+    with zipfile.ZipFile(second, "w") as archive:
+        archive.writestr("data/shared.txt", "new")
+        archive.writestr("data/only-b.txt", "b")
+    stats = _in_place([[first], [second]], tmp_path / "out")
+    assert (tmp_path / "out" / "data" / "shared.txt").read_text() == "new"
+    assert stats["files"] == 5 and stats["duplicates"] == 1
+    assert first.stat().st_size == 0 and second.stat().st_size == 0
+
+
+def test_in_place_skips_unsafe_and_unwanted_members(tmp_path):
+    path = tmp_path / "evil.zip"
+    path.write_bytes(build_zip(objects=1, extra={"../escape.txt": b"x", "/abs.txt": b"y"}))
+    stats = assemble.extract_in_place(
+        [[path]], tmp_path / "out", lambda name: name.endswith(".json"), lambda done: None, lambda: None, RuntimeError
+    )
+    assert len(stats["unsafe"]) == 2 and stats["files"] == 1 and stats["skipped"] == 2
+    assert not (tmp_path / "escape.txt").exists()
+    assert path.stat().st_size == 0

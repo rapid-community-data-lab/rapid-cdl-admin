@@ -354,15 +354,16 @@ class JobManager:
             ocfl = {"ready": True, "message": ""}
         except (OSError, ValueError, OcflError) as exc:
             ocfl = {"ready": False, "message": str(exc)}
+        disk = disk_status(self.settings, self.settings.work_dir)
         return {
-            "disk": disk_status(self.settings, self.settings.work_dir),
+            "disk": disk,
             "current": self.current,
             "queued": sum(1 for job in self.jobs.values() if job["status"] == "queued"),
             "labApi": {"reachable": version is not None},
             "ocfl": ocfl,
             "limits": {
                 "uploadChunkSize": self.settings.upload_chunk_size,
-                "maxUploadBytes": self.settings.max_upload_bytes,
+                "maxUploadBytes": self.settings.max_upload_bytes or disk["usable"],
                 "maxUrls": self.settings.max_urls,
             },
         }
@@ -599,7 +600,8 @@ class JobManager:
         job_dir = self.job_dir(job)
         groups = [[job_dir / name for name in group] for group in job["assembly"]["groups"]]
         dest = job_dir / "extract"
-        if dest.exists():
+        in_place = stage.get("mode") == "in-place"
+        if dest.exists() and not in_place:
             await asyncio.to_thread(shutil.rmtree, dest)
         members = await asyncio.to_thread(assemble.list_members, groups)
         if any(member["encrypted"] for member in members):
@@ -613,7 +615,11 @@ class JobManager:
             for root in roots:
                 target = f"{root}/{crates.METADATA_NAME}" if root else crates.METADATA_NAME
                 member = next(item for item in members if item["path"] == target)
-                raw = await asyncio.to_thread(assemble.read_member, groups, member["group"], member["name"])
+                extracted = dest / target
+                if in_place and extracted.is_file():
+                    raw = await asyncio.to_thread(extracted.read_bytes)
+                else:
+                    raw = await asyncio.to_thread(assemble.read_member, groups, member["group"], member["name"])
                 try:
                     metadata = json.loads(raw.decode("utf-8-sig"))
                 except (UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -626,11 +632,35 @@ class JobManager:
             return allowed is None or path in allowed
 
         planned = sum(member["size"] for member in members if member["path"] and not member["dir"] and keep(member["path"]))
-        ensure_space(self.settings, job_dir, planned, "extract the archive")
+        usable = disk_status(self.settings, job_dir)["usable"]
+        if in_place:
+            plan = await asyncio.to_thread(assemble.reclaim_plan, groups, dest, keep)
+            ensure_space(self.settings, job_dir, plan["peak"], "continue extracting the archive in place")
+            self._log(job, "info", "Continuing the in-place extraction from where it stopped.")
+        elif planned > usable and not self.settings.keep_archives:
+            plan = await asyncio.to_thread(assemble.reclaim_plan, groups, dest, keep)
+            if plan["peak"] > usable:
+                raise InsufficientSpace(
+                    f"Not enough disk space to extract the archive: {human_bytes(planned)} is needed next to the "
+                    f"archive, or {human_bytes(plan['peak'])} when extracting in place, but only "
+                    f"{human_bytes(usable)} is usable."
+                )
+            in_place = True
+            stage["mode"] = "in-place"
+            self._save(job, True)
+            self._log(
+                job,
+                "warn",
+                f"The archive and its {human_bytes(planned)} of files do not fit side by side ({human_bytes(usable)} "
+                f"usable), so it is extracted in place: archive space is released as files are written "
+                f"(at most {human_bytes(plan['peak'])} extra). Pausing or restarting continues from where it stopped.",
+            )
+        else:
+            ensure_space(self.settings, job_dir, planned, "extract the archive")
         stage["total"] = planned
         stage["done"] = 0
         stats = await asyncio.to_thread(
-            assemble.extract,
+            assemble.extract_in_place if in_place else assemble.extract,
             groups,
             dest,
             keep,
@@ -643,6 +673,7 @@ class JobManager:
             "bytes": stats["bytes"],
             "skipped": stats["skipped"],
             "roots": roots,
+            "mode": "in-place" if in_place else "standard",
         }
         summary = f"Extracted {stats['files']} files ({human_bytes(stats['bytes'])})"
         if stats["skipped"]:
@@ -662,7 +693,7 @@ class JobManager:
             return
         job_dir = self.job_dir(job)
         removed = False
-        for name in ("parts", "joined.zip"):
+        for name in ("parts", "joined.zip", "joined.zip.reclaim", "joined.zip.tail"):
             target = job_dir / name
             if target.is_dir():
                 shutil.rmtree(target, ignore_errors=True)

@@ -121,6 +121,58 @@ def test_pipeline_from_uploads(settings):
             assert test_client.get("/uploads").json()["uploads"] == []
 
 
+def test_pipeline_extracts_in_place_when_space_is_short(settings, monkeypatch):
+    from app import assemble, jobs
+
+    real = jobs.disk_status
+    monkeypatch.setattr(jobs, "disk_status", lambda config, path: {**real(config, path), "usable": 300_000})
+    monkeypatch.setattr(assemble, "RECLAIM_STEP", 1)
+    data = build_zip(objects=3)
+    with LabApiStub(settings.jwt_secret) as lab:
+        configured = replace(settings, lab_api_url=lab.base)
+        lab.indexed["arcp://name,in-place"] = 3
+        with TestClient(create_app(configured)) as test_client:
+            test_client.headers["Authorization"] = f"Bearer {_token(configured)}"
+            upload = test_client.post("/uploads", json={"filename": "crate.zip", "size": len(data), "fingerprint": "ip"}).json()
+            response = test_client.patch(f"/uploads/{upload['id']}", content=data, headers={"Upload-Offset": "0"})
+            assert response.status_code == 200
+            created = test_client.post(
+                "/jobs", json={"source": "upload", "uploadIds": [upload["id"]], "name": "in-place"}
+            ).json()
+            job = _wait(test_client, created["id"])
+            assert job["status"] == "completed", json.dumps(job, indent=1)[:4000]
+            assert job["stages"]["extract"]["mode"] == "in-place"
+            assert job["extract"]["mode"] == "in-place" and job["extract"]["files"] == 7
+            assert job["crates"][0]["filesPresent"] == job["crates"][0]["filesLocal"] == 6
+            assert job["crates"][0]["import"]["files"] == 7
+
+
+def test_pipeline_fails_cleanly_when_even_in_place_does_not_fit(settings, monkeypatch):
+    from app import jobs
+
+    real = jobs.disk_status
+    monkeypatch.setattr(jobs, "disk_status", lambda config, path: {**real(config, path), "usable": 10_000})
+    data = build_zip(objects=3)
+    with TestClient(create_app(settings)) as test_client:
+        test_client.headers["Authorization"] = f"Bearer {_token(settings)}"
+        upload = test_client.post("/uploads", json={"filename": "crate.zip", "size": len(data), "fingerprint": "nf"}).json()
+        test_client.patch(f"/uploads/{upload['id']}", content=data, headers={"Upload-Offset": "0"})
+        created = test_client.post("/jobs", json={"source": "upload", "uploadIds": [upload["id"]]}).json()
+        job = _wait(test_client, created["id"])
+        assert job["status"] == "failed" and "in place" in job["error"]
+        assert job["stages"]["extract"].get("mode") is None
+
+
+def test_upload_size_cap_is_optional(settings):
+    with TestClient(create_app(replace(settings, max_upload_bytes=100))) as capped:
+        capped.headers["Authorization"] = f"Bearer {_token(settings)}"
+        assert capped.post("/uploads", json={"filename": "a.zip", "size": 101, "fingerprint": "c"}).status_code == 413
+    with TestClient(create_app(settings)) as uncapped:
+        uncapped.headers["Authorization"] = f"Bearer {_token(settings)}"
+        assert settings.max_upload_bytes == 0
+        assert uncapped.post("/uploads", json={"filename": "a.zip", "size": 101, "fingerprint": "u"}).status_code in (200, 201)
+
+
 def test_failed_link_can_be_removed(settings):
     with FileServer({}) as source:
         with TestClient(create_app(settings)) as test_client:
