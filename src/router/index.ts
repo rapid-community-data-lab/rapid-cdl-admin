@@ -52,8 +52,12 @@ const router = createRouter({
 
 router.beforeEach((to) => {
   const token = localStorage.getItem('token')
+  const mustChangePassword = localStorage.getItem('mustChangePassword') === 'true'
   if (to.meta.requiresAuth && !token) {
     return '/login'
+  }
+  if (token && mustChangePassword && to.name !== 'reset-password') {
+    return '/reset-password'
   }
   if (to.name === 'login' && token) {
     return '/'

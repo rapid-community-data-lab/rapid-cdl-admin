@@ -35,10 +35,11 @@ async function login() {
       return;
     }
 
-    saveLogin(data.token, data.user.role);
+    saveLogin(data.token, data.user.role, data.user.mustChangePassword);
     messageType.value = "success";
     message.value = "Login successful. Redirecting...";
-    setTimeout(() => router.push("/"), 700);
+    const destination = data.user.mustChangePassword ? "/reset-password" : "/";
+    setTimeout(() => router.push(destination), 700);
   } catch {
     messageType.value = "error";
     message.value = "Unable to connect to the login service.";

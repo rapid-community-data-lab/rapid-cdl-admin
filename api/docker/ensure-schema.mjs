@@ -78,6 +78,7 @@ try {
       "password" TEXT NOT NULL,
       "role" "AdminRole" NOT NULL DEFAULT 'INDEX_ADMIN',
       "enabled" BOOLEAN NOT NULL DEFAULT true,
+      "mustChangePassword" BOOLEAN NOT NULL DEFAULT false,
       "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
       "updatedAt" TIMESTAMP(3) NOT NULL,
       CONSTRAINT "admin_users_pkey" PRIMARY KEY ("id")
@@ -85,6 +86,9 @@ try {
 
     CREATE UNIQUE INDEX IF NOT EXISTS "admin_users_email_key"
       ON "admin_users"("email");
+
+    ALTER TABLE "admin_users"
+      ADD COLUMN IF NOT EXISTS "mustChangePassword" BOOLEAN NOT NULL DEFAULT false;
   `);
   console.log("[entrypoint] Admin API database schema is ready.");
 } finally {
