@@ -18,7 +18,7 @@ resources:
 images:
 - name: rapid-cdl-admin
   newName: ghcr.io/rapid-community-data-lab/rapid-cdl-admin
-  newTag: sha-e883eff
+  newTag: sha-9758e10
 - name: rapid-cdl-admin-api
   newName: ghcr.io/rapid-community-data-lab/rapid-cdl-admin-api
-  newTag: sha-e883eff
+  newTag: sha-9758e10
